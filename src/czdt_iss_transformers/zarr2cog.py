@@ -277,6 +277,74 @@ def create_stac_catalog(concept_id, all_collections, global_attrs):
     return catalog
 
 
+def clip_valid_extent(
+    data: DataArray,
+    nodata_values=None
+) -> DataArray:
+    """Crop raster to the bounding box of valid pixels."""
+
+    # Exclude NaN and infinity
+    valid = np.isfinite(data)
+
+    # Collect NoData values from metadata
+    fill_values = [
+        data.rio.nodata,
+        data.rio.encoded_nodata,
+        data.attrs.get("_FillValue"),
+        data.attrs.get("missing_value"),
+        data.attrs.get("NODATA"),
+        data.attrs.get("nodata"),
+        data.attrs.get("NoData"),
+        data.attrs.get("nodatavals"),
+        data.encoding.get("_FillValue"),
+        data.encoding.get("missing_value"),
+    ]
+
+    # Include explicitly supplied NoData values
+    if nodata_values is not None:
+        fill_values.append(nodata_values)
+
+    # Exclude numeric NoData values
+    for values in fill_values:
+        if values is not None:
+            for value in np.atleast_1d(values):
+                if np.isfinite(value):
+                    valid = valid & (data != value)
+
+    # Identify spatial dimensions
+    x_dim = data.rio.x_dim
+    y_dim = data.rio.y_dim
+
+    # Identify rows and columns containing valid pixels
+    valid_rows = np.flatnonzero(
+        valid.any(dim=x_dim).values
+    )
+    valid_cols = np.flatnonzero(
+        valid.any(dim=y_dim).values
+    )
+
+    # Handle entirely empty rasters
+    if valid_rows.size == 0 or valid_cols.size == 0:
+        logger.warning(
+            "No valid pixels found; retaining original extent"
+        )
+        return data
+
+    # Crop to bounding box
+    indexers = {
+        y_dim: slice(valid_rows[0], valid_rows[-1] + 1),
+        x_dim: slice(valid_cols[0], valid_cols[-1] + 1)
+    }
+
+    clipped = data.isel(indexers).where(valid.isel(indexers))
+
+    logger.info(
+        f"Clipped raster from {data.shape} to {clipped.shape}"
+    )
+
+    return clipped
+
+
 def convert_timeslice_to_cog(input_data: DataArray, time, var_name, lat_c, lon_c, 
                              output_filename_prefix,
                              output_dir="output") -> Tuple[DataArray, str]:
@@ -307,6 +375,9 @@ def convert_timeslice_to_cog(input_data: DataArray, time, var_name, lat_c, lon_c
     data = data.astype('float32')
     data.encoding = {}
     data = data.rio.write_nodata(np.nan, encoded=False)
+
+    # Clip to the spatial extent of valid observations
+    data = clip_valid_extent(data)
 
     logger.debug(f'Writing timestep {dt} to {out_path}')
 

@@ -249,6 +249,7 @@ def convert_cog_to_zarr(
                 src=times[timestamp],
                 how=gbox,
                 resampling=resampling_method,
+                src_nodata=config.get('nodata', 'auto'),
                 dst_nodata=config.get('nodata', 'auto'),
             )
 
