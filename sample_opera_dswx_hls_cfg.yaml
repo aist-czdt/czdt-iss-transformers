@@ -10,7 +10,7 @@ bbox:
   max_lat: 45.315
   max_lon: -66.727
 resolution_deg: 0.1
-resampling_method: mode
+resampling_method: nearest
 chunks:
   time: 7
   latitude: 250
